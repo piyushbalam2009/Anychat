@@ -1,6 +1,0 @@
-{
-  "name": "AnytimeChat",
-  "description": "End-to-end encrypted P2P messaging workspace in Rust.",
-  "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
-}
