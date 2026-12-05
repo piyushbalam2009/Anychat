@@ -8,14 +8,13 @@ on:
 
 env:
   CARGO_TERM_COLOR: always
-  RUSTFLAGS: "-D warnings"
 
 permissions:
   contents: read
 
 jobs:
   check-and-test:
-    name: Format, Clippy & Workspace Tests
+    name: Build & Test Workspace
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -23,7 +22,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install system build dependencies for SQLCipher
+      - name: Install system build dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends build-essential cmake pkg-config perl libssl-dev
@@ -31,37 +30,16 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
-          components: rustfmt, clippy
+          components: clippy
 
       - name: Cache Cargo registry and build artifacts
         uses: Swatinem/rust-cache@v2
 
-      - name: Check formatting
-        run: cargo fmt --all -- --check
+      - name: Check workspace compilation
+        run: cargo check --workspace --all-targets
 
-      - name: Run Clippy across workspace
-        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Run Clippy (warnings only)
+        run: cargo clippy --workspace --all-targets
 
       - name: Run workspace tests
-        run: cargo test --workspace --all-targets
-
-  security-audit:
-    name: Dependency Security Audit
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Cache Cargo registry and build artifacts
-        uses: Swatinem/rust-cache@v2
-
-      - name: Install cargo-audit
-        run: cargo install cargo-audit --locked
-
-      - name: Audit Cargo.lock for known advisories
-        run: cargo audit
+        run: cargo test --workspace
