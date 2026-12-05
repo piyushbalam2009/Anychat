@@ -43,7 +43,7 @@ anyhow = "1"
 zeroize = { version = "1", features = ["derive"] }
 
 # End-to-end encryption, P2P networking, hashing & KDF
-vodozemac = "0.11"
+vodozemac = "0.11.2"
 iroh = "1.5"
 chacha20poly1305 = { version = "0.11", features = ["stream"] }
 blake3 = "1"
