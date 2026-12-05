@@ -1,0 +1,21 @@
+[package]
+name = "crypto-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+shared-proto.workspace = true
+vodozemac.workspace = true
+chacha20poly1305.workspace = true
+blake3.workspace = true
+argon2.workspace = true
+zeroize.workspace = true
+rand.workspace = true
+thiserror.workspace = true
+rusqlite.workspace = true
+tokio.workspace = true
+
+[lints]
+workspace = true

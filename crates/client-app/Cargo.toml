@@ -1,0 +1,25 @@
+[package]
+name = "client-app"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Cross-platform Dioxus desktop client for AnytimeChat E2EE serverless P2P messaging."
+
+[dependencies]
+shared-proto.workspace = true
+crypto-core.workspace = true
+p2p-node.workspace = true
+media-pipeline.workspace = true
+iroh.workspace = true
+tokio.workspace = true
+anyhow.workspace = true
+zeroize.workspace = true
+rand.workspace = true
+blake3.workspace = true
+
+dioxus = { version = "0.7", features = ["desktop"] }
+qrcode = "0.14"
+
+[lints]
+workspace = true

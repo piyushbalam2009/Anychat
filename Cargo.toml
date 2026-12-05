@@ -1,0 +1,54 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/shared-proto",
+    "crates/crypto-core",
+    "crates/p2p-node",
+    "crates/media-pipeline",
+    "crates/client-app",
+]
+
+[workspace.package]
+version = "0.1.0"
+# Rust 2024 is the active stable edition in 2026 (next edition is 2027).
+edition = "2024"
+rust-version = "1.85"
+license = "MIT OR Apache-2.0"
+authors = ["AnytimeChat Contributors"]
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_debug_implementations = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+unwrap_used = "deny"
+expect_used = "deny"
+
+[workspace.dependencies]
+# Internal workspace crates
+shared-proto = { path = "crates/shared-proto" }
+crypto-core = { path = "crates/crypto-core" }
+p2p-node = { path = "crates/p2p-node" }
+media-pipeline = { path = "crates/media-pipeline" }
+
+# Async runtime & serialization
+tokio = { version = "1", features = ["full"] }
+serde = { version = "1", features = ["derive"] }
+bincode = "1"
+
+# Error handling & memory hygiene
+thiserror = "2"
+anyhow = "1"
+zeroize = { version = "1", features = ["derive"] }
+
+# End-to-end encryption, P2P networking, hashing & KDF
+vodozemac = "0.11"
+iroh = "1.5"
+chacha20poly1305 = { version = "0.11", features = ["stream"] }
+blake3 = "1"
+argon2 = "0.5"
+rand = "0.8"
+
+# Encrypted local storage
+rusqlite = { version = "0.32", features = ["bundled-sqlcipher"] }
