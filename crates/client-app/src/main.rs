@@ -1,17 +1,24 @@
-//! Cross-platform Dioxus 0.7 desktop client for AnytimeChat.
+//! Cross-platform Dioxus 0.7 desktop & Android mobile client for AnytimeChat.
 //!
 //! Boots a dedicated multi-threaded Tokio runtime for Iroh QUIC P2P networking,
 //! Argon2id key derivation, SQLCipher vault storage, and resumable 64 KiB chunked
-//! media streaming, while driving the reactive desktop UI via Dioxus `GlobalSignal`.
+//! media streaming, while driving the reactive UI via Dioxus `GlobalSignal`.
 
 #![forbid(unsafe_code)]
+#![cfg_attr(
+    all(target_os = "windows", not(debug_assertions)),
+    windows_subsystem = "windows"
+)]
 
 mod components;
 mod state;
 mod styles;
 
+#[cfg(not(target_os = "android"))]
 use dioxus::desktop::Config;
+#[cfg(not(target_os = "android"))]
 use dioxus::desktop::tao::dpi::LogicalSize;
+#[cfg(not(target_os = "android"))]
 use dioxus::desktop::tao::window::WindowBuilder;
 use dioxus::prelude::*;
 
@@ -21,6 +28,7 @@ use crate::components::onboarding::OnboardingView;
 use crate::state::{APP_STATE, apply_ui_update, init_tokio_runtime, take_ui_update_receiver};
 use crate::styles::APP_STYLESHEET;
 
+#[cfg(not(target_os = "android"))]
 fn main() {
     if let Err(err) = init_tokio_runtime() {
         eprintln!("AnytimeChat fatal startup error: {err}");
@@ -38,6 +46,16 @@ fn main() {
     dioxus::LaunchBuilder::desktop()
         .with_cfg(desktop_cfg)
         .launch(App);
+}
+
+#[cfg(target_os = "android")]
+fn main() {
+    if let Err(err) = init_tokio_runtime() {
+        eprintln!("AnytimeChat fatal startup error: {err}");
+        return;
+    }
+
+    dioxus::launch(App);
 }
 
 /// Root Dioxus component mounting the embedded dark-mode stylesheet, background

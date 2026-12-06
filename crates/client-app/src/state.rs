@@ -1277,20 +1277,86 @@ fn current_timestamp_ms() -> i64 {
         .unwrap_or(0)
 }
 
-fn default_data_dir() -> PathBuf {
+/// Fallback Android package identifier matching `crates/client-app/Dioxus.toml`.
+#[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
+const DEFAULT_ANDROID_PACKAGE_ID: &str = "com.anytimechat.app";
+
+/// Extracts and validates the Android application package name from `/proc/self/cmdline`
+/// (NUL-terminated process name, e.g. `com.anytimechat.app\0...`) without `unsafe` FFI/JNI.
+#[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
+fn parse_android_package_from_cmdline(raw: &str) -> Option<String> {
+    let process_name = raw.split('\0').next()?.trim();
+    // Strip optional `:service` process suffix if present.
+    let package_id = process_name.split(':').next()?.trim();
+    if package_id.is_empty() || !package_id.contains('.') || package_id.contains("..") {
+        return None;
+    }
+    if package_id
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'_')
+    {
+        Some(package_id.to_owned())
+    } else {
+        None
+    }
+}
+
+/// Resolves a writable, platform-native directory for SQLCipher (`vault.db`),
+/// `vault.salt`, media staging, downloads, and transfer checkpoints.
+///
+/// - Respects `ANYTIMECHAT_DATA_DIR` override when explicitly set.
+/// - On **Android**: resolves the app's private internal storage directory
+///   (`/data/user/0/<package_id>/files/anytimechat`, falling back to
+///   `/data/data/<package_id>/files/anytimechat`) which is owned by the app UID
+///   and requires zero runtime storage permissions.
+/// - On **Windows / macOS / Linux**: uses `dirs::data_local_dir()`
+///   (`%LOCALAPPDATA%\AnytimeChat` on Windows, `~/Library/Application Support/AnytimeChat`
+///   on macOS, `~/.local/share/AnytimeChat` on Linux).
+#[must_use]
+pub fn default_data_dir() -> PathBuf {
     if let Ok(custom) = std::env::var("ANYTIMECHAT_DATA_DIR") {
         let trimmed = custom.trim();
         if !trimmed.is_empty() {
             return PathBuf::from(trimmed);
         }
     }
-    if let Ok(home) = std::env::var("HOME") {
-        return PathBuf::from(home).join(".anytimechat");
+
+    #[cfg(target_os = "android")]
+    {
+        let package_id = std::fs::read_to_string("/proc/self/cmdline")
+            .ok()
+            .and_then(|raw| parse_android_package_from_cmdline(&raw))
+            .unwrap_or_else(|| DEFAULT_ANDROID_PACKAGE_ID.to_owned());
+
+        let user_zero_files = PathBuf::from("/data/user/0")
+            .join(&package_id)
+            .join("files");
+        if user_zero_files.exists() || std::fs::create_dir_all(&user_zero_files).is_ok() {
+            return user_zero_files.join("anytimechat");
+        }
+
+        let legacy_files = PathBuf::from("/data/data").join(&package_id).join("files");
+        if legacy_files.exists() || std::fs::create_dir_all(&legacy_files).is_ok() {
+            return legacy_files.join("anytimechat");
+        }
+
+        if let Some(local) = dirs::data_local_dir() {
+            return local.join("AnytimeChat");
+        }
+
+        user_zero_files.join("anytimechat")
     }
-    if let Ok(profile) = std::env::var("USERPROFILE") {
-        return PathBuf::from(profile).join(".anytimechat");
+
+    #[cfg(not(target_os = "android"))]
+    {
+        if let Some(local_data) = dirs::data_local_dir() {
+            return local_data.join("AnytimeChat");
+        }
+        if let Some(home) = dirs::home_dir() {
+            return home.join(".anytimechat");
+        }
+        std::env::temp_dir().join("AnytimeChat")
     }
-    std::env::temp_dir().join("anytimechat_vault")
 }
 
 fn load_or_create_salt(salt_path: &Path) -> Result<[u8; 16], String> {
@@ -1385,5 +1451,20 @@ mod tests {
         assert_eq!(encode_base64(b"fo"), "Zm8=");
         assert_eq!(encode_base64(b"foo"), "Zm9v");
         assert_eq!(encode_base64(b"foobar"), "Zm9vYmFy");
+    }
+
+    #[test]
+    fn android_package_parser_accepts_valid_ids_and_rejects_traversal() {
+        assert_eq!(
+            parse_android_package_from_cmdline("com.anytimechat.app\0--arg"),
+            Some("com.anytimechat.app".to_owned())
+        );
+        assert_eq!(
+            parse_android_package_from_cmdline("com.anytimechat.app:sync\0"),
+            Some("com.anytimechat.app".to_owned())
+        );
+        assert_eq!(parse_android_package_from_cmdline("../../etc/passwd\0"), None);
+        assert_eq!(parse_android_package_from_cmdline("no_dots_here\0"), None);
+        assert_eq!(parse_android_package_from_cmdline(""), None);
     }
 }

@@ -45,10 +45,13 @@ zeroize = { version = "1", features = ["derive"] }
 # End-to-end encryption, P2P networking, hashing & KDF
 vodozemac = "0.11.2"
 iroh = "1.5"
-chacha20poly1305 = { version = "0.11", features = ["stream"] }
+chacha20poly1305 = { version = "0.10", features = ["stream"] }
 blake3 = "1"
 argon2 = "0.5"
 rand = "0.8"
 
-# Encrypted local storage
-rusqlite = { version = "0.32", features = ["bundled-sqlcipher"] }
+# Encrypted local storage (vendored OpenSSL ensures clean Windows MSVC & Android NDK builds)
+rusqlite = { version = "0.32", features = ["bundled-sqlcipher-vendored-openssl"] }
+
+# Cross-platform app data directory resolution
+dirs = "6"

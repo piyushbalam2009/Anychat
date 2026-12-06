@@ -1,0 +1,23 @@
+[application]
+name = "AnytimeChat"
+default_platform = "desktop"
+
+[bundle]
+identifier = "com.anytimechat.app"
+publisher = "AnytimeChat"
+copyright = "Copyright (c) 2026 AnytimeChat Contributors"
+category = "SocialNetworking"
+short_description = "Zero-trust end-to-end encrypted serverless P2P messenger."
+long_description = "AnytimeChat provides serverless end-to-end encrypted peer-to-peer messaging and resumable metadata-free media transfers powered by Olm Double Ratchet, ChaCha20-Poly1305, SQLCipher, and Iroh QUIC."
+
+[bundle.windows]
+digest_algorithm = "sha-256"
+tsp = true
+
+[bundle.android]
+min_sdk_version = 24
+target_sdk_version = 35
+permissions = [
+    "android.permission.INTERNET",
+    "android.permission.ACCESS_NETWORK_STATE",
+]

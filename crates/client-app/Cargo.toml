@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
-description = "Cross-platform Dioxus desktop client for AnytimeChat E2EE serverless P2P messaging."
+description = "Cross-platform Dioxus desktop & mobile client for AnytimeChat E2EE serverless P2P messaging."
 
 [dependencies]
 shared-proto.workspace = true
@@ -17,9 +17,15 @@ anyhow.workspace = true
 zeroize.workspace = true
 rand.workspace = true
 blake3.workspace = true
+dirs.workspace = true
 
-dioxus = { version = "0.7", features = ["desktop"] }
 qrcode = "0.14"
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+dioxus = { version = "0.7", features = ["desktop"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+dioxus = { version = "0.7", features = ["mobile"] }
 
 [lints]
 workspace = true

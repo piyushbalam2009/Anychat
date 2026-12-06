@@ -1,0 +1,226 @@
+name: Build Windows EXE & Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["main"]
+
+env:
+  CARGO_TERM_COLOR: always
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows-exe:
+    name: Build Windows x64 (.exe)
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install Strawberry Perl & NASM for vendored OpenSSL/SQLCipher
+        run: |
+          choco install -y strawberryperl nasm --no-progress
+          # Prepend Strawberry Perl ahead of Git/MSYS Perl so openssl-src receives Windows paths.
+          Add-Content -Path $env:GITHUB_PATH -Value "C:\Strawberry\perl\bin"
+          Add-Content -Path $env:GITHUB_PATH -Value "C:\Strawberry\c\bin"
+          Add-Content -Path $env:GITHUB_PATH -Value "C:\Program Files\NASM"
+
+      - name: Install Rust toolchain (x86_64-pc-windows-msvc)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Cache Cargo registry and build artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install cargo-binstall & dioxus-cli 0.7
+        uses: taiki-e/install-action@cargo-binstall
+
+      - name: Install dioxus-cli
+        run: |
+          cargo binstall -y dioxus-cli --version "^0.7"
+          if ($LASTEXITCODE -ne 0) {
+            cargo install dioxus-cli --version "^0.7" --locked
+          }
+          dx --version
+
+      - name: Build & bundle standalone Windows executable
+        working-directory: crates/client-app
+        run: |
+          dx bundle --platform desktop --release
+          cargo build --release --package client-app --target x86_64-pc-windows-msvc
+
+      - name: Stage AnytimeChat-windows-x64.exe
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          $bundledExe = Get-ChildItem -Path target/dx -Recurse -Filter "*.exe" -ErrorAction SilentlyContinue |
+            Where-Object { $_.Name -notmatch "setup|installer|uninstall" } |
+            Select-Object -First 1
+          $cargoExe = "target/x86_64-pc-windows-msvc/release/client-app.exe"
+
+          if ($bundledExe) {
+            Copy-Item -Path $bundledExe.FullName -Destination "dist/AnytimeChat-windows-x64.exe" -Force
+          } elseif (Test-Path $cargoExe) {
+            Copy-Item -Path $cargoExe -Destination "dist/AnytimeChat-windows-x64.exe" -Force
+          } else {
+            throw "Failed to locate compiled Windows executable."
+          }
+          Get-Item "dist/AnytimeChat-windows-x64.exe" | Format-List Name, Length
+
+      - name: Upload Windows .exe artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AnytimeChat-windows-x64
+          path: dist/AnytimeChat-windows-x64.exe
+          if-no-files-found: error
+
+  build-android-apk:
+    name: Build Android arm64 (.apk)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install Linux cross-compilation tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake pkg-config perl clang llvm unzip zip
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK & NDK (arm64 / API 35)
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK Platform 35, Build-Tools 35.0.0 & NDK 27
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager \
+            "platform-tools" \
+            "platforms;android-35" \
+            "build-tools;35.0.0" \
+            "ndk;27.2.12479018"
+
+      - name: Configure Android NDK & SQLCipher/OpenSSL cross-compile environment
+        run: |
+          NDK_DIR="${ANDROID_HOME}/ndk/27.2.12479018"
+          TOOLCHAIN="${NDK_DIR}/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          BUILD_TOOLS="${ANDROID_HOME}/build-tools/35.0.0"
+
+          {
+            echo "ANDROID_SDK_ROOT=${ANDROID_HOME}"
+            echo "ANDROID_NDK_HOME=${NDK_DIR}"
+            echo "ANDROID_NDK_ROOT=${NDK_DIR}"
+            echo "NDK_HOME=${NDK_DIR}"
+            echo "ANDROID_API=24"
+            echo "CC_aarch64_linux_android=${TOOLCHAIN}/aarch64-linux-android24-clang"
+            echo "CXX_aarch64_linux_android=${TOOLCHAIN}/aarch64-linux-android24-clang++"
+            echo "AR_aarch64_linux_android=${TOOLCHAIN}/llvm-ar"
+            echo "RANLIB_aarch64_linux_android=${TOOLCHAIN}/llvm-ranlib"
+            echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=${TOOLCHAIN}/aarch64-linux-android24-clang"
+          } >> "${GITHUB_ENV}"
+
+          {
+            echo "${TOOLCHAIN}"
+            echo "${BUILD_TOOLS}"
+          } >> "${GITHUB_PATH}"
+
+      - name: Install Rust toolchain (aarch64-linux-android)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Cache Cargo registry and build artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install cargo-binstall
+        uses: taiki-e/install-action@cargo-binstall
+
+      - name: Install dioxus-cli 0.7
+        run: |
+          cargo binstall -y dioxus-cli --version "^0.7" || cargo install dioxus-cli --version "^0.7" --locked
+          dx --version
+
+      - name: Bundle Android APK (aarch64-linux-android)
+        working-directory: crates/client-app
+        run: |
+          dx bundle --platform android --release --arch arm64
+
+      - name: Align & sign Android APK with apksigner
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+
+          RAW_APK="$(find target/dx -type f -name '*.apk' | head -n 1)"
+          if [[ -z "${RAW_APK}" ]]; then
+            echo "Error: no APK found under target/dx" >&2
+            exit 1
+          fi
+          echo "Found bundled APK: ${RAW_APK}"
+
+          ALIGNED_APK="dist/AnytimeChat-aligned.apk"
+          SIGNED_APK="dist/AnytimeChat-android-arm64.apk"
+
+          zipalign -p -f -v 4 "${RAW_APK}" "${ALIGNED_APK}"
+
+          KEYSTORE_PATH="/tmp/anytimechat-signing.jks"
+          if [[ -n "${ANDROID_KEYSTORE_BASE64:-}" ]]; then
+            echo "${ANDROID_KEYSTORE_BASE64}" | base64 --decode > "${KEYSTORE_PATH}"
+            KS_PASS="${ANDROID_KEYSTORE_PASS}"
+            KEY_ALIAS="${ANDROID_KEY_ALIAS}"
+            KEY_PASS="${ANDROID_KEY_PASS}"
+          else
+            # Generate a self-signed debug/sideload keystore so the APK installs directly on Android devices.
+            KS_PASS="anytimechat-ci-keystore"
+            KEY_ALIAS="anytimechat"
+            KEY_PASS="anytimechat-ci-keystore"
+            keytool -genkeypair -v \
+              -keystore "${KEYSTORE_PATH}" \
+              -storepass "${KS_PASS}" \
+              -keypass "${KEY_PASS}" \
+              -alias "${KEY_ALIAS}" \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=AnytimeChat, OU=Mobile, O=AnytimeChat, L=Global, S=NA, C=US"
+          fi
+
+          apksigner sign \
+            --ks "${KEYSTORE_PATH}" \
+            --ks-pass "pass:${KS_PASS}" \
+            --ks-key-alias "${KEY_ALIAS}" \
+            --key-pass "pass:${KEY_PASS}" \
+            --out "${SIGNED_APK}" \
+            "${ALIGNED_APK}"
+
+          apksigner verify --verbose "${SIGNED_APK}"
+          rm -f "${KEYSTORE_PATH}" "${ALIGNED_APK}"
+          ls -lh "${SIGNED_APK}"
+
+      - name: Upload Android .apk artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AnytimeChat-android-arm64
+          path: dist/AnytimeChat-android-arm64.apk
+          if-no-files-found: error

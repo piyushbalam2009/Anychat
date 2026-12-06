@@ -73,7 +73,7 @@ impl IdentityManager {
     /// Returns the raw 32-byte Ed25519 verifying key.
     #[must_use]
     pub fn ed25519_key_bytes(&self) -> [u8; 32] {
-        self.account.ed25519_key().to_bytes()
+        *self.account.ed25519_key().as_bytes()
     }
 
     /// Returns this device's permanent Curve25519 Diffie-Hellman identity key.
